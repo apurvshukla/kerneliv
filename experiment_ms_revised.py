@@ -3836,28 +3836,28 @@ def main():
     experiments = [
         ("[1/7] Sin/Cos Regression (interventional eval, ρ sweep)...",
          exp_sincos_regression,
-         dict(outdir=outdir, T=2000, rhos=(0.0, 0.6, 0.9), n_runs=8, seed=42, max_workers=n_workers)),
+         dict(outdir=outdir, T=5000, rhos=(0.0, 0.3, 0.6, 0.9), n_runs=20, seed=42, max_workers=n_workers)),
 
         ("[2/7] RKHS DGP Regression (lengthscale × ρ sweep)...",
          exp_rkhs_regression,
-         dict(outdir=outdir, T=2000, rhos=(0.0, 0.6, 0.9), lengthscales=(0.3, 0.6, 1.0),
-              p_support=12, q_support=12, n_runs=8, seed=7, max_workers=n_workers)),
+         dict(outdir=outdir, T=5000, rhos=(0.0, 0.3, 0.6, 0.9), lengthscales=(0.3, 0.6, 1.0),
+              p_support=12, q_support=12, n_runs=20, seed=7, max_workers=n_workers)),
 
         ("[3/7] Pricing Bandit (ρ sweep)...",
          exp_pricing_bandit_sweep,
-         dict(outdir=outdir, T=10000, rhos=(0.0, 0.3, 0.6, 0.9), n_runs=5, seed=1, max_workers=n_workers)),
+         dict(outdir=outdir, T=10000, rhos=(0.0, 0.3, 0.6, 0.9), n_runs=15, seed=1, max_workers=n_workers)),
 
         ("[4/7] RFF Sensitivity Analysis...",
          exp_rff_sensitivity,
-         dict(outdir=outdir, T=2000, rho=0.7, D_values=(50, 100, 200, 400), n_runs=4, seed=2, max_workers=n_workers)),
+         dict(outdir=outdir, T=5000, rho=0.7, D_values=(50, 100, 200, 400), n_runs=8, seed=2, max_workers=n_workers)),
 
         ("[5/7] Instrument Strength Stress Test...",
          exp_instrument_strength,
-         dict(outdir=outdir, T=2000, rho=0.7, noise_levels=(0.0, 0.3, 0.6, 0.9, 1.2), n_runs=4, seed=3, max_workers=n_workers)),
+         dict(outdir=outdir, T=5000, rho=0.7, noise_levels=(0.0, 0.3, 0.6, 0.9, 1.2), n_runs=8, seed=3, max_workers=n_workers)),
 
         ("[6/7] Sample Size Sensitivity...",
          exp_sample_size_sensitivity,
-         dict(outdir=outdir, T_values=(500, 1000, 2000, 4000), rho=0.7, n_runs=4, seed=4, max_workers=n_workers)),
+         dict(outdir=outdir, T_values=(500, 1000, 2000, 5000, 10000), rho=0.7, n_runs=8, seed=4, max_workers=n_workers)),
     ]
 
     errors = []

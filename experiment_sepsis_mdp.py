@@ -1327,9 +1327,9 @@ def _sepsis_worker(rho, n_episodes, run_idx, seed, gamma_discount=0.95):
 
 def exp_sepsis_mdp(
     outdir: str,
-    n_episodes: int = 200,
+    n_episodes: int = 1000,
     rhos: Tuple[float, ...] = (0.0, 0.3, 0.6, 0.9),
-    n_runs: int = 5,
+    n_runs: int = 15,
     seed: int = 10,
     gamma_discount: float = 0.95,
     max_workers: Optional[int] = None,
@@ -1908,6 +1908,103 @@ def exp_sepsis_mdp(
             tail_means = [np.mean(r[tail_start_vaso:, focus_pidx]) for r in runs_data]
             heartbeat(f"    {label} vaso rec rate (low BP):    {np.mean(tail_means):.3f}")
 
+    # ── Statistical Significance Tables ─────────────────────────────────
+    heartbeat("  Computing statistical significance tables...")
+    compare_keys = ["naive", "liniv", "cfiv"]
+    if use_neural:
+        compare_keys.extend(["repriv", "dfiv"])
+    baseline_key = "kiv"
+
+    sig_txt = "Statistical Significance — Sepsis MDP\n"
+    sig_txt += "Metric: mean per-episode reward (last 25% of episodes)\n"
+    sig_txt += "Baseline: Kernel-IV  |  Test: paired t-test across runs\n"
+    sig_txt += "=" * 80 + "\n"
+
+    sig_latex = ("% Auto-generated significance tables — Sepsis MDP\n"
+                 "% Metric: mean per-episode reward (last 25% of episodes)\n\n")
+
+    for rho in rhos:
+        tail_start_sig = int(0.75 * n_episodes)
+        # Collect per-run mean reward in last 25%
+        per_run_reward = {}
+        for k in [baseline_key] + compare_keys:
+            ep_arr = np.array(all_results[rho]["ep_rewards"][k])  # (n_runs, n_episodes)
+            per_run_reward[k] = np.mean(ep_arr[:, tail_start_sig:], axis=1)  # (n_runs,)
+
+        baseline_vals = per_run_reward[baseline_key]
+
+        # ---- Plain text ----
+        sig_txt += f"\nρ = {rho:.2f}\n"
+        sig_txt += f"{'Method':<25s} {'Mean Reward':<15s} {'95% CI':<22s} {'p-value':<10s} {'Sig':<5s}\n"
+        sig_txt += "-" * 80 + "\n"
+
+        for k in compare_keys + [baseline_key]:
+            vals = per_run_reward[k]
+            m = np.mean(vals)
+            n = len(vals)
+            se = np.std(vals, ddof=1) / np.sqrt(n)
+            t_crit = scipy.stats.t.ppf(0.975, n - 1)
+            ci_lo, ci_hi = m - t_crit * se, m + t_crit * se
+
+            if k == baseline_key:
+                p_str, sig_str = "—", "—"
+            else:
+                diffs = vals - baseline_vals
+                t_stat = np.mean(diffs) / (np.std(diffs, ddof=1) / np.sqrt(n))
+                p_val = 2 * (1 - scipy.stats.t.cdf(abs(t_stat), n - 1))
+                if p_val < 0.001:   sig_str = "***"
+                elif p_val < 0.01:  sig_str = "**"
+                elif p_val < 0.05:  sig_str = "*"
+                else:               sig_str = ""
+                p_str = f"{p_val:.4f}"
+
+            sig_txt += (f"{method_labels[k]:<25s} {m:<15.4f} "
+                        f"[{ci_lo:.4f}, {ci_hi:.4f}]{'':>2} {p_str:<10s} {sig_str}\n")
+
+        sig_txt += "-" * 80 + "\n"
+        sig_txt += "Significance levels: *** p<0.001, ** p<0.01, * p<0.05\n"
+
+        # ---- LaTeX ----
+        sig_latex += f"\\begin{{table}}[htbp]\n  \\centering\n"
+        sig_latex += f"  \\caption{{Sepsis MDP: Statistical Significance ($\\rho = {rho:.1f}$)}}\n"
+        sig_latex += f"  \\label{{tab:sepsis_sig_rho{int(rho*10)}}}\n"
+        sig_latex += "  \\begin{tabular}{lcccc}\n    \\toprule\n"
+        sig_latex += "    Method & Mean Reward & 95\\% CI & $p$-value & Sig. \\\\\n"
+        sig_latex += "    \\midrule\n"
+
+        for k in compare_keys + [baseline_key]:
+            vals = per_run_reward[k]
+            m = np.mean(vals)
+            n = len(vals)
+            se = np.std(vals, ddof=1) / np.sqrt(n)
+            t_crit = scipy.stats.t.ppf(0.975, n - 1)
+            ci_lo, ci_hi = m - t_crit * se, m + t_crit * se
+
+            if k == baseline_key:
+                p_latex, sig_str = "—", "—"
+            else:
+                diffs = vals - baseline_vals
+                t_stat = np.mean(diffs) / (np.std(diffs, ddof=1) / np.sqrt(n))
+                p_val = 2 * (1 - scipy.stats.t.cdf(abs(t_stat), n - 1))
+                if p_val < 0.001:   p_latex, sig_str = "$<0.001$", "***"
+                elif p_val < 0.01:  p_latex, sig_str = f"${p_val:.3f}$", "**"
+                elif p_val < 0.05:  p_latex, sig_str = f"${p_val:.3f}$", "*"
+                else:               p_latex, sig_str = f"${p_val:.3f}$", ""
+
+            sig_latex += (f"    {method_labels[k]} & ${m:.3f}$ & "
+                          f"$[{ci_lo:.3f}, {ci_hi:.3f}]$ & {p_latex} & {sig_str} \\\\\n")
+
+        sig_latex += "    \\bottomrule\n  \\end{tabular}\n"
+        sig_latex += "  \\vspace{2mm}\\\\\n"
+        sig_latex += "  {\\footnotesize Significance: *** $p<0.001$, ** $p<0.01$, * $p<0.05$}\n"
+        sig_latex += "\\end{table}\n\n"
+
+    with open(os.path.join(outdir, "sepsis_significance.txt"), "w") as f:
+        f.write(sig_txt)
+    with open(os.path.join(outdir, "sepsis_significance.tex"), "w") as f:
+        f.write(sig_latex)
+    heartbeat(f"[OK] Saved sepsis significance tables to {outdir}")
+
     return all_results
 
 
@@ -2378,9 +2475,9 @@ def main():
 
     exp_sepsis_mdp(
         outdir=outdir,
-        n_episodes=200,
+        n_episodes=1000,
         rhos=(0.0, 0.3, 0.6, 0.9),
-        n_runs=5,
+        n_runs=15,
         seed=10,
         gamma_discount=0.95,
         max_workers=max_workers,
@@ -2393,7 +2490,7 @@ def main():
     exp_sepsis_bridge(
         outdir=outdir,
         rhos=(0.0, 0.3, 0.6, 0.9),
-        n_offline_traj=300,
+        n_offline_traj=2000,
         seed=42,
     )
 

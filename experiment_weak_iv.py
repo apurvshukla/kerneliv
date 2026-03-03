@@ -754,9 +754,9 @@ def _weak_iv_worker(
 
 def exp_weak_iv(
     outdir: str,
-    n_episodes: int = 200,
+    n_episodes: int = 1000,
     physician_weights: Tuple[float, ...] = (0.1, 0.5, 1.5, 3.0),
-    n_runs: int = 5,
+    n_runs: int = 15,
     rho: float = 0.6,
     seed: int = 10,
     gamma_discount: float = 0.95,
@@ -1144,6 +1144,103 @@ def exp_weak_iv(
 
     heartbeat(f"  All weak-IV plots saved to {outdir}")
 
+    # ── Statistical Significance Tables ─────────────────────────────────
+    heartbeat("  Computing statistical significance tables...")
+    compare_keys = ["naive", "kiv", "liniv"]
+    baseline_key = "wiv"
+
+    sig_txt = "Statistical Significance — Weak-IV Experiment\n"
+    sig_txt += f"Fixed confounding ρ = {rho}\n"
+    sig_txt += "Metric: mean per-episode reward (last 25% of episodes)\n"
+    sig_txt += "Baseline: Weak-IV Robust KIV  |  Test: paired t-test across runs\n"
+    sig_txt += "=" * 85 + "\n"
+
+    sig_latex = ("% Auto-generated significance tables — Weak-IV Experiment\n"
+                 f"% Fixed confounding rho = {rho}\n"
+                 "% Metric: mean per-episode reward (last 25% of episodes)\n\n")
+
+    for pw in physician_weights:
+        tail_start_sig = n_episodes - max(n_episodes // 4, 1)
+        per_run_reward = {}
+        for k in [baseline_key] + compare_keys:
+            ep_arr = np.array(all_results[pw]['ep_rewards'][k])  # (n_runs, n_episodes)
+            per_run_reward[k] = np.mean(ep_arr[:, tail_start_sig:], axis=1)
+
+        baseline_vals = per_run_reward[baseline_key]
+
+        # ---- Plain text ----
+        sig_txt += f"\npw = {pw} (instrument strength)\n"
+        sig_txt += f"{'Method':<25s} {'Mean Reward':<15s} {'95% CI':<22s} {'p-value':<10s} {'Sig':<5s}\n"
+        sig_txt += "-" * 85 + "\n"
+
+        for k in compare_keys + [baseline_key]:
+            vals = per_run_reward[k]
+            m = np.mean(vals)
+            n = len(vals)
+            se = np.std(vals, ddof=1) / np.sqrt(n)
+            t_crit = scipy.stats.t.ppf(0.975, n - 1)
+            ci_lo, ci_hi = m - t_crit * se, m + t_crit * se
+
+            if k == baseline_key:
+                p_str, sig_str = "—", "—"
+            else:
+                diffs = vals - baseline_vals
+                t_stat = np.mean(diffs) / (np.std(diffs, ddof=1) / np.sqrt(n))
+                p_val = 2 * (1 - scipy.stats.t.cdf(abs(t_stat), n - 1))
+                if p_val < 0.001:   sig_str = "***"
+                elif p_val < 0.01:  sig_str = "**"
+                elif p_val < 0.05:  sig_str = "*"
+                else:               sig_str = ""
+                p_str = f"{p_val:.4f}"
+
+            sig_txt += (f"{method_labels[k]:<25s} {m:<15.4f} "
+                        f"[{ci_lo:.4f}, {ci_hi:.4f}]{'':>2} {p_str:<10s} {sig_str}\n")
+
+        sig_txt += "-" * 85 + "\n"
+        sig_txt += "Significance levels: *** p<0.001, ** p<0.01, * p<0.05\n"
+
+        # ---- LaTeX ----
+        sig_latex += f"\\begin{{table}}[htbp]\n  \\centering\n"
+        sig_latex += (f"  \\caption{{Weak-IV: Statistical Significance "
+                      f"($\\rho = {rho:.1f}$, pw $= {pw}$)}}\n")
+        sig_latex += f"  \\label{{tab:weakiv_sig_pw{str(pw).replace('.', '_')}}}\n"
+        sig_latex += "  \\begin{tabular}{lcccc}\n    \\toprule\n"
+        sig_latex += "    Method & Mean Reward & 95\\% CI & $p$-value & Sig. \\\\\n"
+        sig_latex += "    \\midrule\n"
+
+        for k in compare_keys + [baseline_key]:
+            vals = per_run_reward[k]
+            m = np.mean(vals)
+            n = len(vals)
+            se = np.std(vals, ddof=1) / np.sqrt(n)
+            t_crit = scipy.stats.t.ppf(0.975, n - 1)
+            ci_lo, ci_hi = m - t_crit * se, m + t_crit * se
+
+            if k == baseline_key:
+                p_latex, sig_str = "—", "—"
+            else:
+                diffs = vals - baseline_vals
+                t_stat = np.mean(diffs) / (np.std(diffs, ddof=1) / np.sqrt(n))
+                p_val = 2 * (1 - scipy.stats.t.cdf(abs(t_stat), n - 1))
+                if p_val < 0.001:   p_latex, sig_str = "$<0.001$", "***"
+                elif p_val < 0.01:  p_latex, sig_str = f"${p_val:.3f}$", "**"
+                elif p_val < 0.05:  p_latex, sig_str = f"${p_val:.3f}$", "*"
+                else:               p_latex, sig_str = f"${p_val:.3f}$", ""
+
+            sig_latex += (f"    {method_labels[k]} & ${m:.3f}$ & "
+                          f"$[{ci_lo:.3f}, {ci_hi:.3f}]$ & {p_latex} & {sig_str} \\\\\n")
+
+        sig_latex += "    \\bottomrule\n  \\end{tabular}\n"
+        sig_latex += "  \\vspace{2mm}\\\\\n"
+        sig_latex += "  {\\footnotesize Significance: *** $p<0.001$, ** $p<0.01$, * $p<0.05$}\n"
+        sig_latex += "\\end{table}\n\n"
+
+    with open(os.path.join(outdir, "weakiv_significance.txt"), "w") as f:
+        f.write(sig_txt)
+    with open(os.path.join(outdir, "weakiv_significance.tex"), "w") as f:
+        f.write(sig_latex)
+    heartbeat(f"[OK] Saved weak-IV significance tables to {outdir}")
+
     # ── Persist results to experiment store ──────────────────────────────
     for pw in physician_weights:
         save_data = {
@@ -1181,8 +1278,8 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Weak-IV Robust Kernel-IV Experiment")
     parser.add_argument("--outdir", default="results_weak_iv")
-    parser.add_argument("--episodes", type=int, default=200)
-    parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--episodes", type=int, default=1000)
+    parser.add_argument("--runs", type=int, default=15)
     parser.add_argument("--rho", type=float, default=0.6)
     parser.add_argument("--seed", type=int, default=10)
     parser.add_argument("--workers", type=int, default=None)
