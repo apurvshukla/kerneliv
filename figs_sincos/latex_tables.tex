@@ -1,0 +1,45 @@
+% Auto-generated LaTeX tables for paper
+% Copy these into your manuscript
+
+% Table 1: Summary Results
+\begin{table}[htbp]
+  \centering
+  \caption{Final Cumulative Regret by Method and Endogeneity Strength}
+  \label{tab:bandit_results}
+  \begin{tabular}{lcccc}
+    \toprule
+    Method & $\rho=0.0$ & $\rho=0.3$ & $\rho=0.6$ & $\rho=0.9$ \\
+    \midrule
+    Naive & $50 \pm 23$ & $183 \pm 74$ & $468 \pm 134$ & $931 \pm 195$ \\
+    Linear IV & $15813 \pm 63$ & $15809 \pm 48$ & $15817 \pm 71$ & $15821 \pm 78$ \\
+    Sieve IV & $329 \pm 260$ & $566 \pm 329$ & $911 \pm 637$ & $1221 \pm 996$ \\
+    DFIV & $178 \pm 130$ & $158 \pm 39$ & $327 \pm 100$ & $664 \pm 244$ \\
+    Kernel-IV & $181 \pm 276$ & $226 \pm 413$ & $438 \pm 542$ & $613 \pm 620$ \\
+    \bottomrule
+  \end{tabular}
+  \vspace{2mm}\\
+  {\footnotesize Note: Values show mean $\pm$ 95\% confidence interval.}
+\end{table}
+
+
+% Table 2: Statistical Significance (highest ρ)
+\begin{table}[htbp]
+  \centering
+  \caption{Statistical Significance Tests ($\rho = 0.9$)}
+  \label{tab:bandit_significance}
+  \begin{tabular}{lcccc}
+    \toprule
+    Method & Mean Regret & 95\% CI & $p$-value & Sig. \\
+    \midrule
+    Naive & $931$ & $[736, 1125]$ & $0.235$ &  \\
+    Linear IV & $15821$ & $[15743, 15899]$ & $<0.001$ & *** \\
+    Sieve IV & $1221$ & $[225, 2217]$ & $0.326$ &  \\
+    DFIV & $664$ & $[421, 908]$ & $0.816$ &  \\
+    Kernel-IV & $613$ & $[-7, 1233]$ & — & — \\
+    \bottomrule
+  \end{tabular}
+  \vspace{2mm}\\
+  {\footnotesize Significance: *** $p<0.001$, ** $p<0.01$, * $p<0.05$}
+\end{table}
+
+

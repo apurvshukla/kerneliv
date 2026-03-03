@@ -159,6 +159,27 @@ class SieveIV:
         phi_x = self.phi_x(np.asarray(x).reshape(self.dx))
         return float(self.beta() @ phi_x)
 
+    # VECTORIZED BATCH PREDICTION (REAL OPTIMIZATION)
+    def predict_y_from_z_batch(self, Z_batch: np.ndarray) -> np.ndarray:
+        """Vectorized batch prediction from instruments.
+
+        Args:
+            Z_batch: (n_samples, dz) array of instruments
+        Returns:
+            predictions: (n_samples,) array of predictions
+        """
+        n_samples = Z_batch.shape[0]
+        # Compute basis features for all samples
+        phi_z_batch = np.array([self.phi_z(Z_batch[i]) for i in range(n_samples)])
+
+        # Batch computation: (n, Dz) @ (Dz, Dx) @ (Dx,) = (n,)
+        Pi = self.Pi()
+        beta = self.beta()
+        phi_x_hat_batch = phi_z_batch @ Pi  # (n, Dx)
+        predictions = phi_x_hat_batch @ beta  # (n,)
+
+        return predictions
+
 
 class OnlineSieveIV(SieveIV):
     """Online version of Sieve IV with incremental updates."""
@@ -531,119 +552,18 @@ class DeepGMM_Simple:
 
 
 # =============================================================================
-# 5. ONLINE DEEP FEATURE IV (DFIV) - Online Adaptation
+# 5. ONLINE DEEP FEATURE IV (DFIV) - REMOVED
 # =============================================================================
-
-class OnlineDFIV:
-    """
-    Online Deep Feature IV with adaptive feature learning.
-    
-    From: Xu et al. (2020) "Learning Deep Features in Instrumental Variable Regression"
-    
-    Uses online updates with fixed feature maps (learned initially)
-    and ridge regression for tractability.
-    """
-    
-    def __init__(self, dz: int, dx: int, feature_dim: int = 64,
-                 sigma_z: float = 1.0, sigma_x: float = 1.0,
-                 lam1: float = 1.0, lam2: float = 1.0,
-                 rng: Optional[np.random.Generator] = None):
-        self.dz = dz
-        self.dx = dx
-        self.feature_dim = feature_dim
-        self.sigma_z = sigma_z
-        self.sigma_x = sigma_x
-        self.lam1 = lam1
-        self.lam2 = lam2
-        
-        if rng is None:
-            rng = np.random.default_rng(42)
-        
-        self.W_z = rng.normal(0, 1.0 / sigma_z, (feature_dim, dz))
-        self.b_z = rng.uniform(0, 2 * np.pi, feature_dim)
-        
-        self.W_x = rng.normal(0, 1.0 / sigma_x, (feature_dim, dx))
-        self.b_x = rng.uniform(0, 2 * np.pi, feature_dim)
-        
-        self.Szz = lam1 * np.eye(feature_dim)
-        self.Szx = np.zeros((feature_dim, feature_dim))
-        
-        self.Sxx_hat = lam2 * np.eye(feature_dim)
-        self.Sxy_hat = np.zeros(feature_dim)
-        
-        self._Pi = None
-        self._beta = None
-    
-    def phi_z(self, z: np.ndarray) -> np.ndarray:
-        """RFF features for instrument."""
-        z = np.asarray(z).reshape(self.dz)
-        return np.sqrt(2.0 / self.feature_dim) * np.cos(self.W_z @ z + self.b_z)
-    
-    def phi_x(self, x: np.ndarray) -> np.ndarray:
-        """RFF features for treatment."""
-        x = np.asarray(x).reshape(self.dx)
-        return np.sqrt(2.0 / self.feature_dim) * np.cos(self.W_x @ x + self.b_x)
-    
-    def update(self, z: np.ndarray, x: np.ndarray, y: float) -> None:
-        """Online update with new observation."""
-        pz = self.phi_z(z)
-        px = self.phi_x(x)
-        
-        self.Szz += np.outer(pz, pz)
-        self.Szx += np.outer(pz, px)
-        
-        self._Pi = None
-        self._beta = None
-        
-        Pi = self.Pi()
-        px_hat = pz @ Pi
-        
-        self.Sxx_hat += np.outer(px_hat, px_hat)
-        self.Sxy_hat += px_hat * float(y)
-    
-    def Pi(self) -> np.ndarray:
-        """First stage coefficients."""
-        if self._Pi is None:
-            self._Pi = np.linalg.solve(self.Szz, self.Szx)
-        return self._Pi
-    
-    def beta(self) -> np.ndarray:
-        """Second stage coefficients."""
-        if self._beta is None:
-            self._beta = np.linalg.solve(self.Sxx_hat, self.Sxy_hat)
-        return self._beta
-    
-    def predict_y_from_z(self, z: np.ndarray) -> float:
-        """Predict Y from instruments."""
-        pz = self.phi_z(z)
-        px_hat = pz @ self.Pi()
-        return float(self.beta() @ px_hat)
-    
-    def predict_y_from_x(self, x: np.ndarray) -> float:
-        """Structural prediction at x."""
-        px = self.phi_x(x)
-        return float(self.beta() @ px)
-    
-    def var_proxy_from_z(self, z: np.ndarray) -> float:
-        """Variance proxy for UCB."""
-        pz = self.phi_z(z)
-        px_hat = pz @ self.Pi()
-        v = np.linalg.solve(self.Sxx_hat, px_hat)
-        return float(px_hat @ v)
-    
-    def ucb_from_z(self, z: np.ndarray, beta: float) -> float:
-        """UCB from instruments."""
-        mu = self.predict_y_from_z(z)
-        s2 = self.var_proxy_from_z(z)
-        return float(mu + beta * math.sqrt(max(s2, 1e-12)))
-    
-    def ucb_from_x(self, x: np.ndarray, beta: float) -> float:
-        """UCB at structural x."""
-        px = self.phi_x(x)
-        mu = float(self.beta() @ px)
-        v = np.linalg.solve(self.Sxx_hat, px)
-        s2 = float(px @ v)
-        return float(mu + beta * math.sqrt(max(s2, 1e-12)))
+# NOTE: The old "OnlineDFIV" class used Random Fourier Features (RFF), which is
+# identical to Kernel-IV and NOT the real DFIV algorithm from the paper.
+#
+# The proper DFIV implementation with neural networks is now in dfiv_proper.py
+# Real DFIV uses:
+#   - Learned features via neural networks (not fixed RFF)
+#   - Alternating optimization between stages
+#   - Gradient descent for feature learning
+#
+# See dfiv_proper.py for the correct implementation.
 
 
 # =============================================================================
@@ -652,99 +572,229 @@ class OnlineDFIV:
 
 class RepresentationIV:
     """
-    IV regression with learned representations.
-    
-    Inspired by: Cheng et al. (2023) "Conditional Instrumental Variable Regression 
+    IV regression with LEARNED representations — Truly Online / Single-Pass.
+
+    Inspired by: Cheng et al. (2023) "Conditional Instrumental Variable Regression
     with Representation Learning" (arXiv:2310.01865)
-    
-    Uses balanced representations for confounding adjustment.
-    Simplified online version using random projections.
+
+    Adapted for FAIR comparison with Kernel-IV:
+    - NO replay buffer: each observation is seen exactly once
+    - Single-sample SGD: 1 gradient step per observation
+    - Incremental ridge: rank-1 updates to sufficient statistics (like Kernel-IV)
+
+    Key change from the batch version:
+    - OLD: replay buffer + mini-batch SGD + refit ridge on entire buffer
+    - NEW: single-sample SGD + rank-1 sufficient statistic updates
     """
-    
+
     def __init__(self, dz: int, dx: int, repr_dim: int = 32,
                  lam1: float = 1.0, lam2: float = 1.0,
+                 lr: float = 3e-4,
                  rng: Optional[np.random.Generator] = None):
+        import torch
+        import torch.nn as nn
+        import torch.optim as optim
+
         self.dz = dz
         self.dx = dx
         self.repr_dim = repr_dim
         self.lam1 = lam1
         self.lam2 = lam2
-        
-        if rng is None:
-            rng = np.random.default_rng(42)
-        
-        self.P_z = rng.normal(0, 1 / np.sqrt(dz), (repr_dim, dz))
-        self.P_x = rng.normal(0, 1 / np.sqrt(dx), (repr_dim, dx))
-        
-        self.combined_dim = 2 * repr_dim
-        
-        self.S1_zz = lam1 * np.eye(repr_dim)
-        self.S1_zx = np.zeros((repr_dim, repr_dim))
-        
-        self.S2_xx = lam2 * np.eye(repr_dim)
-        self.S2_xy = np.zeros(repr_dim)
-        
-        self._Pi = None
-        self._beta = None
-    
-    def _repr_z(self, z: np.ndarray) -> np.ndarray:
-        """Compute instrument representation."""
-        z = np.asarray(z).reshape(self.dz)
-        return np.tanh(self.P_z @ z)
-    
-    def _repr_x(self, x: np.ndarray) -> np.ndarray:
-        """Compute treatment representation."""
-        x = np.asarray(x).reshape(self.dx)
-        return np.tanh(self.P_x @ x)
-    
+
+        # Neural networks for learning representations
+        self.repr_z_net = nn.Sequential(
+            nn.Linear(dz, 64), nn.ReLU(),
+            nn.Linear(64, 32), nn.ReLU(),
+            nn.Linear(32, repr_dim), nn.Tanh()
+        )
+        self.repr_x_net = nn.Sequential(
+            nn.Linear(dx, 32), nn.ReLU(),
+            nn.Linear(32, repr_dim), nn.Tanh()
+        )
+
+        # Joint optimizer for both representation networks
+        self.optimizer = optim.Adam(
+            list(self.repr_z_net.parameters()) + list(self.repr_x_net.parameters()),
+            lr=lr
+        )
+
+        # Incremental sufficient statistics for stage 1 ridge:
+        #   V = (Φ_z^T Φ_z + λ₁I)^{-1} Φ_z^T Φ_x
+        self.S1_zz = lam1 * torch.eye(repr_dim)
+        self.S1_zx = torch.zeros(repr_dim, repr_dim)
+
+        # Incremental sufficient statistics for stage 2 ridge:
+        #   u = (Φ_xhat^T Φ_xhat + λ₂I)^{-1} Φ_xhat^T Y
+        self.S2_xx = lam2 * torch.eye(repr_dim)
+        self.S2_xy = torch.zeros(repr_dim, 1)
+
+        # Also keep numpy version of S2_xx for var_proxy
+        self.S2_xx_np = lam2 * np.eye(repr_dim)
+
+        # Ridge regression weights
+        self.stage1_weight = None  # V: maps repr_z -> repr_x
+        self.stage2_weight = None  # u: maps repr_x -> y
+
+        self.n_updates = 0
+
+    def _single_sample_sgd(self, z_t, x_t, y_t):
+        """
+        Single-sample gradient step on current observation.
+        1 gradient step on the combined IV loss for this (z, x, y).
+        """
+        import torch
+
+        self.repr_z_net.train()
+        self.repr_x_net.train()
+        self.optimizer.zero_grad()
+
+        # Forward: compute learned representations
+        phi_z = self.repr_z_net(z_t)   # (1, repr_dim)
+        phi_x = self.repr_x_net(x_t)   # (1, repr_dim)
+
+        if self.stage1_weight is not None and self.stage2_weight is not None:
+            # Use current V to compute stage 1 prediction loss
+            phi_x_hat = phi_z @ self.stage1_weight
+            loss_s1 = torch.mean((phi_x - phi_x_hat) ** 2)
+
+            # Stage 2: prediction loss through treatment features
+            pred_y = phi_x @ self.stage2_weight
+            loss_s2 = torch.mean((y_t - pred_y) ** 2)
+
+            loss = loss_s1 + loss_s2
+        else:
+            # Before any weights exist, minimize feature distance
+            loss = torch.mean((phi_x - phi_z) ** 2) + (y_t - phi_x.mean()) ** 2
+
+        loss.backward()
+        self.optimizer.step()
+
+    def _rank1_update(self, z_t, x_t, y_t):
+        """
+        Rank-1 update to sufficient statistics using current NN features.
+        Then solve for ridge weights.
+        Same pattern as Kernel-IV's Woodbury updates.
+        """
+        import torch
+
+        with torch.no_grad():
+            self.repr_z_net.eval()
+            self.repr_x_net.eval()
+
+            phi_z = self.repr_z_net(z_t).squeeze(0)  # (repr_dim,)
+            phi_x = self.repr_x_net(x_t).squeeze(0)  # (repr_dim,)
+
+            # Stage 1: rank-1 update
+            self.S1_zz += torch.outer(phi_z, phi_z)
+            self.S1_zx += torch.outer(phi_z, phi_x)
+
+            # Solve stage 1: V = S1_zz^{-1} S1_zx
+            self.stage1_weight = torch.linalg.solve(self.S1_zz, self.S1_zx)
+
+            # Predicted treatment feature for this observation
+            phi_x_hat = phi_z @ self.stage1_weight  # (repr_dim,)
+
+            # Stage 2: rank-1 update
+            self.S2_xx += torch.outer(phi_x_hat, phi_x_hat)
+            self.S2_xy += phi_x_hat.unsqueeze(1) * y_t
+
+            # Solve stage 2: u = S2_xx^{-1} S2_xy
+            self.stage2_weight = torch.linalg.solve(self.S2_xx, self.S2_xy)
+
+            # Update numpy version for var_proxy
+            self.S2_xx_np = self.S2_xx.numpy().copy()
+
     def update(self, z: np.ndarray, x: np.ndarray, y: float) -> None:
-        """Update with new observation."""
-        r_z = self._repr_z(z)
-        r_x = self._repr_x(x)
-        
-        self.S1_zz += np.outer(r_z, r_z)
-        self.S1_zx += np.outer(r_z, r_x)
-        
-        self._Pi = None
-        self._beta = None
-        
-        Pi = self.Pi()
-        r_x_hat = r_z @ Pi
-        
-        self.S2_xx += np.outer(r_x_hat, r_x_hat)
-        self.S2_xy += r_x_hat * float(y)
-    
-    def Pi(self) -> np.ndarray:
-        """First stage coefficients."""
-        if self._Pi is None:
-            self._Pi = np.linalg.solve(self.S1_zz, self.S1_zx)
-        return self._Pi
-    
-    def beta(self) -> np.ndarray:
-        """Second stage coefficients."""
-        if self._beta is None:
-            self._beta = np.linalg.solve(self.S2_xx, self.S2_xy)
-        return self._beta
-    
+        """
+        Online update — truly single-pass.
+
+        1. Single-sample SGD (1 gradient step on this observation)
+        2. Rank-1 update to sufficient statistics
+        3. Solve for ridge weights
+
+        NO buffer. NO replay. NO batch retraining.
+        """
+        import torch
+
+        z = np.asarray(z).reshape(self.dz)
+        x = np.asarray(x).reshape(self.dx)
+
+        z_t = torch.tensor(z, dtype=torch.float32).reshape(1, self.dz)
+        x_t = torch.tensor(x, dtype=torch.float32).reshape(1, self.dx)
+        y_t = torch.tensor([[y]], dtype=torch.float32)
+
+        # Step 1: Single-sample SGD to update NN representations
+        self._single_sample_sgd(z_t, x_t, y_t)
+
+        # Step 2: Rank-1 update to sufficient statistics + solve ridge
+        self._rank1_update(z_t, x_t, y_t)
+
+        self.n_updates += 1
+
     def predict_y_from_z(self, z: np.ndarray) -> float:
-        """Predict Y from instruments."""
-        r_z = self._repr_z(z)
-        r_x_hat = r_z @ self.Pi()
-        return float(self.beta() @ r_x_hat)
-    
+        """Predict Y from instruments using learned representations."""
+        import torch
+
+        if self.stage1_weight is None or self.stage2_weight is None:
+            return 0.0
+
+        z_t = torch.tensor(z, dtype=torch.float32).reshape(-1, self.dz)
+        with torch.no_grad():
+            self.repr_z_net.eval()
+            phi_z = self.repr_z_net(z_t)
+            phi_x_hat = phi_z @ self.stage1_weight
+            pred = phi_x_hat @ self.stage2_weight
+        return float(pred.item())
+
     def predict_y_from_x(self, x: np.ndarray) -> float:
-        """Structural prediction."""
-        r_x = self._repr_x(x)
-        return float(self.beta() @ r_x)
-    
-    def ucb_from_z(self, z: np.ndarray, beta: float) -> float:
-        """UCB from instruments."""
-        r_z = self._repr_z(z)
-        r_x_hat = r_z @ self.Pi()
-        mu = float(self.beta() @ r_x_hat)
-        v = np.linalg.solve(self.S2_xx, r_x_hat)
-        s2 = float(r_x_hat @ v)
-        return float(mu + beta * math.sqrt(max(s2, 1e-12)))
+        """Structural prediction using learned treatment representation."""
+        import torch
+
+        if self.stage2_weight is None:
+            return 0.0
+
+        x_t = torch.tensor(x, dtype=torch.float32).reshape(-1, self.dx)
+        with torch.no_grad():
+            self.repr_x_net.eval()
+            phi_x = self.repr_x_net(x_t)
+            pred = phi_x @ self.stage2_weight
+        return float(pred.item())
+
+    # VECTORIZED BATCH PREDICTION
+    def predict_y_from_z_batch(self, Z_batch: np.ndarray) -> np.ndarray:
+        """Vectorized batch prediction from instruments."""
+        import torch
+
+        if self.stage1_weight is None or self.stage2_weight is None:
+            return np.zeros(Z_batch.shape[0])
+
+        z_t = torch.tensor(Z_batch, dtype=torch.float32)
+        with torch.no_grad():
+            self.repr_z_net.eval()
+            phi_z = self.repr_z_net(z_t)
+            phi_x_hat = phi_z @ self.stage1_weight
+            preds = phi_x_hat @ self.stage2_weight
+        return preds.squeeze().numpy()
+
+    def ucb_from_z(self, z: np.ndarray, beta_param: float) -> float:
+        """UCB from instruments using learned representations."""
+        import torch
+
+        if self.stage1_weight is None or self.stage2_weight is None:
+            return 0.0
+
+        z_t = torch.tensor(z, dtype=torch.float32).reshape(-1, self.dz)
+        with torch.no_grad():
+            self.repr_z_net.eval()
+            phi_z = self.repr_z_net(z_t)
+            phi_x_hat = phi_z @ self.stage1_weight
+            mu = float((phi_x_hat @ self.stage2_weight).item())
+
+            phi_x_hat_np = phi_x_hat.numpy().flatten()
+            v = np.linalg.solve(self.S2_xx_np, phi_x_hat_np)
+            s2 = float(phi_x_hat_np @ v)
+
+        return float(mu + beta_param * math.sqrt(max(s2, 1e-12)))
 
 
 # =============================================================================
@@ -826,6 +876,19 @@ class ControlFunctionIV:
         x = np.asarray(x).reshape(self.dx)
         return float(self.causal_effect() @ x)
 
+    # VECTORIZED BATCH PREDICTION (REAL OPTIMIZATION)
+    def predict_y_from_x_batch(self, X_batch: np.ndarray) -> np.ndarray:
+        """Vectorized batch structural prediction.
+
+        Args:
+            X_batch: (n_samples, dx) array of X values
+        Returns:
+            predictions: (n_samples,) array of predictions
+        """
+        # Structural prediction with v=0 (causal effect)
+        # (n, dx) @ (dx,) = (n,)
+        return X_batch @ self.causal_effect()
+
 
 # =============================================================================
 # Factory function to create baselines
@@ -850,7 +913,7 @@ def create_baseline(name: str, dz: int, dx: int, **kwargs) -> object:
         'batch_kiv': lambda: BatchKIV(**kwargs),
         'deepiv': lambda: DeepIV_MLP(dz, dx, **kwargs),
         'deepgmm': lambda: DeepGMM_Simple(dz, dx, **kwargs),
-        'dfiv': lambda: OnlineDFIV(dz, dx, **kwargs),
+        # 'dfiv': OnlineDFIV removed - use ProperDFIV from dfiv_proper.py instead
         'repr_iv': lambda: RepresentationIV(dz, dx, **kwargs),
         'control_func': lambda: ControlFunctionIV(dz, dx, **kwargs),
     }
@@ -894,7 +957,7 @@ if __name__ == "__main__":
     
     baselines = {
         'Sieve IV': OnlineSieveIV(dz, dx, degree=2),
-        'Online DFIV': OnlineDFIV(dz, dx, feature_dim=64),
+        # 'Online DFIV': OnlineDFIV removed - use ProperDFIV from dfiv_proper.py instead
         'Repr IV': RepresentationIV(dz, dx, repr_dim=32),
         'Control Func': ControlFunctionIV(dz, dx),
     }
